@@ -1,4 +1,6 @@
-const CACHE_NAME = 'pomolock-v7';
+// Bump whenever a precached asset changes (e.g. an alarm sound): static assets
+// are served cache-first, so a new file only reaches users with a new cache.
+const CACHE_NAME = 'pomolock-v8';
 
 // Assets to cache on install
 const PRECACHE_ASSETS = [
@@ -14,7 +16,8 @@ const PRECACHE_ASSETS = [
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(CACHE_NAME).then((cache) => {
-            return cache.addAll(PRECACHE_ASSETS);
+            // Bypass the HTTP cache so a new version never precaches stale files.
+            return cache.addAll(PRECACHE_ASSETS.map((url) => new Request(url, { cache: 'reload' })));
         })
     );
     self.skipWaiting();
