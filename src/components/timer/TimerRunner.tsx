@@ -8,7 +8,7 @@ import {
     HYPERFOCUS_IDLE_GRACE_MS,
 } from '@/stores/timerStore'
 import { formatClock } from '@/lib/utils'
-import { ALARM_FILES, type AppSettings } from '@/types'
+import { ALARM_FILES, TEST_ALARM_EVENT, type AppSettings, type TestAlarmDetail } from '@/types'
 
 // Android only allows notification permission prompts after a gesture.
 function requestNotificationPermission() {
@@ -254,6 +254,18 @@ export function TimerRunner() {
         window.addEventListener('pomodoro-stop-alarm', handler)
         return () => window.removeEventListener('pomodoro-stop-alarm', handler)
     }, [stopAlarm])
+
+    // The settings' test button and volume slider preview the real alarm.
+    useEffect(() => {
+        const handler = (event: Event) => {
+            const { repeat } = (event as CustomEvent<TestAlarmDetail>).detail ?? {}
+            const { settings } = useTimerStore.getState()
+            stopAlarm()
+            playAlarm(repeat ? { ...settings, alarmRepeatCount: repeat } : settings)
+        }
+        window.addEventListener(TEST_ALARM_EVENT, handler)
+        return () => window.removeEventListener(TEST_ALARM_EVENT, handler)
+    }, [playAlarm, stopAlarm])
 
     // Preserve alarm cancellation when the user resumes or starts a timer.
     useEffect(() => {

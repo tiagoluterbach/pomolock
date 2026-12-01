@@ -34,6 +34,11 @@ export interface AppSettings extends TimerSettings {
     alarmSound: 'bip' | 'kazakhstan'
 }
 
+/** Window event asking TimerRunner to play the alarm as a test. */
+export const TEST_ALARM_EVENT = 'pomodoro-test-alarm'
+/** `repeat` overrides the configured repeat count (e.g. 1 for a volume preview). */
+export type TestAlarmDetail = { repeat?: number }
+
 export const ALARM_FILES: Record<AppSettings['alarmSound'], string> = {
     bip: '/bip.mp3',
     kazakhstan: '/kazakhstan.mp3',

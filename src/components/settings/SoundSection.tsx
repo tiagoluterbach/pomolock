@@ -6,7 +6,7 @@ import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
-import { ALARM_FILES, type AppSettings } from '@/types'
+import { TEST_ALARM_EVENT, type AppSettings, type TestAlarmDetail } from '@/types'
 import { SettingRow, SettingsSection } from './SettingsSection'
 
 const ALARM_OPTIONS: { value: AppSettings['alarmSound']; label: string }[] = [
@@ -19,10 +19,10 @@ export function SoundSection() {
     const updateSettings = useTimerStore((s) => s.updateSettings)
     const alarmSound = settings.alarmSound ?? 'bip'
 
-    const playTest = () => {
-        const audio = new Audio(ALARM_FILES[alarmSound])
-        audio.volume = settings.soundVolume
-        audio.play().catch(() => { })
+    // TimerRunner plays the test exactly like a real alarm: same tone, volume
+    // and repeat count, and any click stops it.
+    const playTest = (repeat?: number) => {
+        window.dispatchEvent(new CustomEvent<TestAlarmDetail>(TEST_ALARM_EVENT, { detail: { repeat } }))
     }
 
     return (
@@ -53,7 +53,7 @@ export function SoundSection() {
                             </button>
                         ))}
                         <button
-                            onClick={playTest}
+                            onClick={() => playTest()}
                             className="p-1.5 rounded-md bg-zinc-800 text-zinc-400 hover:text-white hover:bg-zinc-700 transition-colors"
                             aria-label="Test alarm sound"
                             title="Test"
@@ -76,6 +76,8 @@ export function SoundSection() {
                         step={5}
                         value={[settings.soundVolume * 100]}
                         onValueChange={([v]) => updateSettings({ soundVolume: v / 100 })}
+                        // Preview the new volume with a single ring on release.
+                        onValueCommit={() => playTest(1)}
                         className="w-full"
                     />
                 </div>
