@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     dashboardAccent: '#64748b',
     locale: 'en',
     showTimerInTitle: true,
-    alarmRepeatCount: 3,
+    alarmRepeatCount: 1,
     alarmSound: 'bip',
 }
 

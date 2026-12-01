@@ -20,6 +20,12 @@ function requestNotificationPermission() {
 const ACTIVITY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'touchstart', 'focus'] as const
 // Activity only needs minute precision; avoid rewriting storage on every keystroke.
 const ACTIVITY_THROTTLE_MS = 15000
+// A phase noticed this long after it ended rings once instead of repeating.
+const LATE_COMPLETION_MS = 5000
+// Focus/visibility events this soon after an alarm started are the ones that
+// started it, not the user acknowledging it.
+const ALARM_SAME_EVENT_MS = 250
+const ALARM_FADE_S = 0.08
 
 function showTimerNotification(mode: string) {
     showNotification(
@@ -65,6 +71,9 @@ export function TimerRunner() {
 
     const audioRef = useRef<HTMLAudioElement | null>(null)
     const alarmCancelledRef = useRef(false)
+    const alarmStartedAtRef = useRef(0)
+    // The Web Audio repetition currently playing, so stopAlarm can cut it.
+    const playingRef = useRef<{ source: AudioBufferSourceNode; gain: GainNode } | null>(null)
     // Web Audio API context + pre-decoded buffers for background-tab playback
     const audioCtxRef = useRef<AudioContext | null>(null)
     const audioBuffersRef = useRef<Record<string, AudioBuffer>>({})
@@ -133,12 +142,15 @@ export function TimerRunner() {
         }
     }, [status])
 
-    // Helper to play alarm sound (Web Audio API — works in background tabs)
+    // Helper to play alarm sound (Web Audio API — works in background tabs).
+    // Repeats only play while nobody has acknowledged the alarm: any interaction
+    // or returning to the tab calls stopAlarm, which cuts the sound immediately.
     const playAlarm = useCallback((settings: Pick<AppSettings, 'alarmSound' | 'soundVolume' | 'alarmRepeatCount'>) => {
         try {
-            const repeat = settings.alarmRepeatCount || 3
+            const repeat = settings.alarmRepeatCount || 1
             const soundFile = ALARM_FILES[settings.alarmSound] ?? ALARM_FILES.bip
             alarmCancelledRef.current = false
+            alarmStartedAtRef.current = Date.now()
 
             const ctx = audioCtxRef.current
             const buffer = audioBuffersRef.current[soundFile]
@@ -171,7 +183,11 @@ export function TimerRunner() {
                 gainNode.gain.value = settings.soundVolume
                 source.connect(gainNode)
                 gainNode.connect(ctx.destination)
-                source.onended = () => playOnce(index + 1)
+                source.onended = () => {
+                    if (playingRef.current?.source === source) playingRef.current = null
+                    playOnce(index + 1)
+                }
+                playingRef.current = { source, gain: gainNode }
                 source.start()
             }
             playOnce(0)
@@ -180,8 +196,9 @@ export function TimerRunner() {
         }
     }, [])
 
-    // Helper to stop alarm
+    // Helper to stop alarm: cancels pending repeats and cuts what is playing.
     const stopAlarm = useCallback(() => {
+        alarmCancelledRef.current = true
         if (audioRef.current) {
             try {
                 audioRef.current.pause()
@@ -189,8 +206,47 @@ export function TimerRunner() {
             } catch { /* ignore */ }
             audioRef.current = null
         }
-        alarmCancelledRef.current = true
+        const playing = playingRef.current
+        const ctx = audioCtxRef.current
+        if (playing && ctx) {
+            playingRef.current = null
+            try {
+                // Short fade so the cut does not click.
+                const now = ctx.currentTime
+                playing.source.onended = null
+                playing.gain.gain.cancelScheduledValues(now)
+                playing.gain.gain.setValueAtTime(playing.gain.gain.value, now)
+                playing.gain.gain.linearRampToValueAtTime(0, now + ALARM_FADE_S)
+                playing.source.stop(now + ALARM_FADE_S)
+            } catch { /* already stopped */ }
+        }
     }, [])
+
+    // Interacting with the page or coming back to it means the alarm was seen.
+    // pointerdown fires before the window's focus event, so a click that brings
+    // the page forward cannot start an alarm and then be ignored.
+    useEffect(() => {
+        const isPlaying = () => audioRef.current !== null || playingRef.current !== null
+        const onInteraction = () => {
+            if (isPlaying()) stopAlarm()
+        }
+        // Focus and visibility also trigger the completion check; ignore them
+        // when they are the very event that just started this alarm.
+        const onReturn = () => {
+            if (document.visibilityState !== 'visible' || !isPlaying()) return
+            if (Date.now() - alarmStartedAtRef.current < ALARM_SAME_EVENT_MS) return
+            stopAlarm()
+        }
+        const interactions = ['pointerdown', 'keydown', 'touchstart'] as const
+        for (const type of interactions) window.addEventListener(type, onInteraction, { passive: true })
+        window.addEventListener('focus', onReturn)
+        document.addEventListener('visibilitychange', onReturn)
+        return () => {
+            for (const type of interactions) window.removeEventListener(type, onInteraction)
+            window.removeEventListener('focus', onReturn)
+            document.removeEventListener('visibilitychange', onReturn)
+        }
+    }, [stopAlarm])
 
     // Listen for explicit "stop alarm" from UI components (e.g. ModeSelector)
     useEffect(() => {
@@ -302,6 +358,12 @@ export function TimerRunner() {
 
             if (state.status !== 'running' || state.secondsRemaining > 0) return
 
+            // How long ago the phase really ended. A large gap means the end was
+            // only noticed now (throttled background tab, page reopened), usually
+            // as the user comes back and is already looking at it.
+            const endedAt = before.clock ? before.clock.anchoredAt + before.clock.remainingMs : Date.now()
+            const detectedLate = Date.now() - endedAt > LATE_COMPLETION_MS
+
             const { settings, hyperfocusEnabled } = state
             // Transition synchronously so another wake-up cannot complete twice.
             // Hyperfocus keeps the session going silently: no alarm, no notification.
@@ -311,7 +373,8 @@ export function TimerRunner() {
             }
             state.complete()
             if (!document.hasFocus()) showTimerNotification(state.mode)
-            if (settings.soundEnabled) playAlarm(settings)
+            // A late end plays the sound once instead of repeating it.
+            if (settings.soundEnabled) playAlarm(detectedLate ? { ...settings, alarmRepeatCount: 1 } : settings)
         }
 
         let worker: Worker | null = null

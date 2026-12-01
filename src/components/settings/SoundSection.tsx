@@ -84,14 +84,14 @@ export function SoundSection() {
                     <div className="flex items-center justify-between">
                         <Label className="text-xs text-zinc-500">Repeat Count</Label>
                         <span className="text-xs text-zinc-500 tabular-nums">
-                            {settings.alarmRepeatCount ?? 3}x
+                            {settings.alarmRepeatCount ?? 1}x
                         </span>
                     </div>
                     <Slider
                         min={1}
                         max={10}
                         step={1}
-                        value={[settings.alarmRepeatCount ?? 3]}
+                        value={[settings.alarmRepeatCount ?? 1]}
                         onValueChange={([v]) => updateSettings({ alarmRepeatCount: v })}
                         className="w-full"
                     />
